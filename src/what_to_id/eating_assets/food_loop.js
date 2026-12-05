@@ -13,7 +13,7 @@ var FoodLoop=(function(){
 // the predator classes the filter offers: [iNaturalist class, button]; '' is all
 var CLASSES=[['','All classes'],['Aves','Birds'],['Mammalia','Mammals'],['Reptilia','Reptiles'],['Amphibia','Amphibians'],['Insecta','Insects']],ANS=['yes','no','unsure'],
   // where a card comes from, the filter's buttons [key, button, title]; the model study (foodweb-vlm.json) wins over the other two
-  SOURCES=[['study','Model study','Photos a vision model flagged as predation, prey not yet named'],['','All sources','Every source, the model study first'],['field','iNaturalist field','Observers filled in the Eating or Eaten by field'],['text','Description or tags','The description or tags talk about food']],
+  SOURCES=[['study','Model study','Photos a vision model picked out of about 300,000 BC predator photos as possibly showing a meal. These are the ones to label.'],['','All sources','All photos from the three sources together, model study first.'],['field','iNaturalist field','Photos whose observer filled in the Eating or Eaten by field on iNaturalist.'],['text','Description or tags','Photos whose description or tags mention eating or prey, found by a text search.']],
   // FOOD: the words foodweb_obs.SEARCHES looked for; the four options of a card's question and the three checks each one saves; only eating shows it (and asks which animal when the field did not name it)
   OPTS=[['Not this predator',['no','unsure','unsure']],['Not eating',['yes','yes','no']],['Can’t tell',['unsure','unsure','unsure']],['Eating',['yes','yes','yes']]],
   // a model-study card's blind six options [label, definition, the three checks, saved label, short button text], [P] the predator's name; the button shows the short text, its title the label and definition; only eating prey asks which animal
@@ -29,18 +29,18 @@ var WANT=+((/(?:^|&)record=(\d+)(?:&|$)/.exec(location.hash.slice(1))||[])[1]||0
 var PART=/(?:^|&)part=(\d+)\/(\d+)(?:&|$)/.exec(location.hash.slice(1));
 // the model study is the default source: Burak's set
 // who: a random id per browser, the Sheet's annotator column; name: what the annotator typed. QD: the Sheet's {done, more}
-var S={ann:{},cls:'',src:'study',part:null,who:'',name:''},QD={done:new Set(),more:new Set()},H=null,E=null,Q={x:null,y:null},ITEMS=[],deck=[],cur=-1,change=function(){},TOK=new Map(),ready=false;
+var S={ann:{},cls:'',src:'',part:null,who:'',name:''},QD={done:new Set(),more:new Set()},H=null,E=null,Q={x:null,y:null},ITEMS=[],deck=[],cur=-1,change=function(){},TOK=new Map(),ready=false;
 function load(){
   try{var v=JSON.parse(localStorage.getItem(KEY));
     if(v&&typeof v==='object'){S.ann=v.ann&&typeof v.ann==='object'&&!Array.isArray(v.ann)?v.ann:{};
-    S.by=v.by&&typeof v.by==='object'?v.by:{};var c=S.by[location.pathname];S.cls=CLASSES.some(function(k){return k[0]===c;})?c:'';if(SOURCES.some(function(c){return c[0]===v.src;}))S.src=v.src;S.part=v.part;
+    S.by=v.by&&typeof v.by==='object'?v.by:{};var c=S.by[location.pathname];S.cls=CLASSES.some(function(k){return k[0]===c;})?c:'';S.part=v.part;
     if(/^[0-9a-f]{8}$/.test(v.who))S.who=v.who;S.name=typeof v.name==='string'?v.name.slice(0,80):'';}}catch(e){}
   if(!S.who)S.who=(Math.random()*4294967296>>>0).toString(16).padStart(8,'0');
   if(PART)S.part=[+PART[1],+PART[2]];
   if(!(Array.isArray(S.part)&&S.part[0]>=1&&S.part[0]<=S.part[1]))S.part=null;
 }
 function source(r){return H&&H.obs[r.o.id]?'study':r.o.k==='text'?'text':'field';}
-function study(c){return source(c.r)==='study';}
+function study(c){return !!H&&c.r.o.k!=='visit';}
 // a fixed scramble of an observation id: the same for every reader and reload
 function mix(id,salt){var n=id^salt;n=Math.imul(n^n>>>16,0x85ebca6b);n=Math.imul(n^n>>>13,0xc2b2ae35);return (n^n>>>16)>>>0;}
 // one photo in SHARED also goes to a second annotator, so their agreement can be measured at a tenth more work; every photo keeps its id % n owner
@@ -212,14 +212,14 @@ function ranked(){
   ITEMS.forEach(function(it){
     if(seen.has(it.r.o.id)||!mine(it.r.o.id)||retired(it.r.o.id)||H&&S.src&&source(it.r)!==S.src)return;
     var b=null;it.es.forEach(function(e){if(ok(e)&&(!b||score(e,it.r.o.id)>score(b,it.r.o.id)))b=e;});
-    if(b)out.push({r:it.r,e:b,s:score(b,it.r.o.id)});});
+    if(b&&!(H&&b.tier===4&&it.r.o.k!=='visit'))out.push({r:it.r,e:b,s:score(b,it.r.o.id)});});
   var one=new Set();  // an observation with both fields is two records: its best one only
   // with the model's file: a pair the field already names comes last (iNaturalist has it), the model study's observations before the text search's
   // insect cards: narrow, then confirm, then the already identified
-  var late=function(c){return H?(c.e.tier===4)*2-(source(c.r)==='study'):0;};
+  var late=function(c){return H?{field:0,study:1,text:2}[source(c.r)]:0;};
   // the model study alone is drawn in a fixed scrambled order: best first would show the model's confidence through the order
   // the common set first, then one full pass over the unanswered photos, then in the shared queue the photos wanting another answer; the queue's order differs per annotator so people starting together do not overlap
-  if(H&&S.src==='study')out.forEach(function(c){var id=c.r.o.id;c.s=(S.part?mix(id,3):(mix(id,3)^parseInt(S.who,16))>>>0)+(common(id)?2*4294967296:!S.part&&QD.more.has(id)?0:4294967296);});
+  if(H)out.forEach(function(c){if(source(c.r)!=='study')return;var id=c.r.o.id;c.s=(S.part?mix(id,3):(mix(id,3)^parseInt(S.who,16))>>>0)+(common(id)?2*4294967296:!S.part&&QD.more.has(id)?0:4294967296);});
   return out.sort(function(a,b){return late(a)-late(b)||KINDS.indexOf(a.e.kind)-KINDS.indexOf(b.e.kind)||b.s-a.s||(a.r.o.on===b.r.o.on?a.r.o.id-b.r.o.id:b.r.o.on>a.r.o.on?1:-1);}).filter(function(c){return !one.has(c.r.o.id)&&one.add(c.r.o.id);});
 }
 function state(pred,prey){
@@ -279,16 +279,30 @@ function hint(o,a,d,own){
 // the predator (in the chosen class and source) or, given one, its prey with the most photos left: a blank slot never opens on a question with none
 function best(x,side){var q=Q,c={},r;side=side||(x?'prey':'pred');Q={x:x};r=ranked();Q=q;r.forEach(function(k){var n=k.e[side];if(n)c[n]=(c[n]||0)+1;});return Object.keys(c).sort(function(a,b){return c[b]-c[a]||(a<b?-1:1);})[0];}
 // the model study photos of this reader's share already answered
-function done(){return Object.keys(S.ann).filter(function(i){return H.obs[i]&&mine(+i);}).length;}
+function done(){return Object.keys(S.ann).filter(function(i){return S.ann[i]&&mine(+i);}).length;}
 function pairText(e){return E.label(e.pred)+(e.tier===4?' eats ':' may be eating ')+(e.prey?E.label(e.prey):'something');}
+// photos per predator class for the chosen source and question (answered ones too), one per observation
+function counts(){
+  var m={},seen={};CLASSES.forEach(function(k){m[k[0]]=0;});
+  ITEMS.forEach(function(it){var id=it.r.o.id;if(seen[id]||!mine(id)||H&&S.src&&source(it.r)!==S.src)return;
+    var es=it.es.filter(function(e){return !(H&&e.tier===4&&it.r.o.k!=='visit')&&(e.kind!=='seen'||Q.x||Q.y)&&(!Q.x||E.hit(e.pred,Q.x))&&(!Q.y||E.hit(e.prey,Q.y));});if(!es.length)return;seen[id]=1;m['']++;
+    CLASSES.forEach(function(k){if(k[0]&&es.some(function(e){return E.inClass(e.pred,k[0]);}))m[k[0]]++;});});
+  return m;
+}
+function tally(){
+  var box=$('classes');if(!box||!ITEMS.length)return;var m=counts();
+  [].forEach.call(box.children,function(b){var k=CLASSES.filter(function(c){return c[0]===b.dataset.q;})[0];if(!k)return;
+    b.dataset.l=k[1];b.textContent=k[1]+' ('+m[k[0]].toLocaleString('en-US')+')';b.hidden=!!k[0]&&!m[k[0]]&&S.cls!==k[0];});
+}
 function meter(){
+  tally();
   var r=ranked(),n=r.length,k=function(x){return r.filter(function(c){return c.e.kind===x;}).length;},m=n-k('confirm')-k('seen'),
     // the pollination page counts its insect cards apart: to narrow, to confirm, already identified
     got=[m||!k('confirm')&&!k('seen')?E.pl(m,CAND)+(k('narrow')?' to narrow':''):'',k('confirm')?k('confirm')+' to confirm':'',k('seen')?k('seen')+' already identified':''].filter(Boolean).join(', ');
   // no view waits for a click: the first photos come on their own, the rest after each answer or on More photos
   if(ready&&n&&!deck.length)setTimeout(function(){if(!deck.length)draw(true);},0);
   $('draw').hidden=!n||!ready;  // the first photos come on their own, so the button only ever offers more
-  $('cand').textContent=(S.part&&S.part[1]>1?'Your share: part '+S.part[0]+' of '+S.part[1]+'. ':'')+(H&&S.src==='study'&&ready?(n?(S.cls||Q.x||Q.y?E.pl(n,'photo')+' left to answer.':done()+' of '+(done()+n+deck.filter(function(c){return !c.ans;}).length)+' photos answered.'):S.cls||Q.x||Q.y?(S.cls?'No photos left in this class. Pick All classes to widen it.':'No photos left for this question.'):'All photos answered. Thank you.'):!ready?E.pl(n,CAND)+' so far. Searching descriptions and tags.':n?got+(Q.x||Q.y?' for this question.':' across the whole web.'):deck.length?(deck.length>1?'All '+E.pl(deck.length,'card')+' for this question are shown.':'The one card for this question is shown.'):Q.x&&Q.y&&!S.cls?W.nophoto||'No photo of this pair yet. Ask X eats or eats Y to see what there is.':W.noquestion||'No photo for this question yet. Try another class or source.');
+  $('cand').textContent=(S.part&&S.part[1]>1?'Your share: part '+S.part[0]+' of '+S.part[1]+'. ':'')+(H&&ready?(n||deck.some(function(c){return !c.ans;})?(S.cls||Q.x||Q.y?E.pl(n+deck.filter(function(c){return !c.ans;}).length,'photo')+' left here.':done()+' of '+(done()+n+deck.filter(function(c){return !c.ans;}).length)+' photos answered.'):S.cls||Q.x||Q.y?(S.cls?'No photos left in this class. Pick All classes to widen it.':'No photos left for this pick. Go back to the full list.'):'All photos answered. Thank you.'):!ready?E.pl(n,CAND)+' so far. Searching descriptions and tags.':n?got+(Q.x||Q.y?' for this question.':' across the whole web.'):deck.length?(deck.length>1?'All '+E.pl(deck.length,'card')+' for this question are shown.':'The one card for this question is shown.'):Q.x&&Q.y&&!S.cls?W.nophoto||'No photo of this pair yet. Ask X eats or eats Y to see what there is.':W.noquestion||'No photo for this question yet. Try another class or source.');
 }
 // the three answers of a mark: a saved single mark (yes, no, unsure) is the same answer to all three
 function steps(a){var t=a&&a.st;return Array.isArray(t)&&t.length===3&&t.every(function(x){return ANS.indexOf(x)>=0;})?t:a&&ANS.indexOf(a.v)>=0?[a.v,a.v,a.v]:[];}
@@ -373,12 +387,14 @@ function card(c){
   if((o.np||1)>1){pn.textContent='1 / '+o.np;[['‹','Previous photo',-1],['›','Next photo',1]].forEach(function(x){
     var k=E.el('button','pv',x[0]);k.type='button';k.setAttribute('aria-label',x[1]);k.onclick=function(){flip(c,(c.pi||0)+x[2]);};f.append(k);});}
   if(o.k==='visit')return insect(c,li,f,d);
-  var sd=study(c),P=E.label(c.e.pred);  // a study card is blind: no hint, pair or why
+  var sd=study(c),P=E.label(c.e.pred);if(sd)b.classList.add('six');  // a study card is blind: no hint, pair or why
   if(!sd)hint(o,a,d,c.e.tier>1);
-  d.append.apply(d,(sd?[]:[E.el('p','pair',pairText(c.e)),E.el('p','evl','Why: '+c.e.why+'.')]).concat(E.el('p','evl',E.pl(o.np||1,'photo')+(o.c?' · '+E.pl(o.c,'comment'):'')+' · '+(o.on||'Date unknown')+' · '+(o.at||'Place unknown'))));
+  var meta=E.el('p','evl',E.pl(o.np||1,'photo')+(o.c?' · '+E.pl(o.c,'comment'):'')+' · '+(o.on||'Date unknown')+' · '+(o.at||'Place unknown'));
+  if(sd){var hd0=E.el('p','who0');hd0.append(E.el('b',null,P),E.el('i',null,c.e.pred),E.el('span',null,o.on||'Date unknown'));meta.textContent=E.pl(o.np||1,'photo')+(o.c?' · '+E.pl(o.c,'comment'):'')+' · '+(o.at||'Place unknown');d.append(hd0,meta);}
+  else d.append(E.el('p','pair',pairText(c.e)),E.el('p','evl','Why: '+c.e.why+'.'),meta);
   (sd?STUDY:OPTS).forEach(function(x,i){
     var k=E.el('button',null,sd?'':x[0]+' ');k.type='button';
-    if(sd){var df=x[0].replace(/\[P\]/g,P)+': '+x[1].replace(/\[P\]/g,P);k.title=df;k.setAttribute('aria-description',df);k.append(E.el('kbd',null,i+1),' ',E.el('b',null,x[4].replace(/\[P\]/g,P)));}else k.append(E.el('kbd',null,i+1));k.onclick=function(){focus(deck.indexOf(c));answer(c,i);};b.append(k);});
+    if(sd){var df=x[0].replace(/\[P\]/g,P)+': '+x[1].replace(/\[P\]/g,P);k.title=df;k.setAttribute('aria-description',df);k.append(E.el('kbd',null,i+1),' ',E.el('b',null,x[4]));}else k.append(E.el('kbd',null,i+1));k.onclick=function(){focus(deck.indexOf(c));answer(c,i);};b.append(k);});
   var w=E.el('div','which'),pk=E.el('div','pk'),all=E.el('button','lnk all','Not in this list'),ok=E.el('button','ok','Confirm');
   w.hidden=true;all.type=ok.type='button';
   w.append(E.el('span','lab','Which '+(o.k==='by'?'predator':'prey')+'?'),pk,E.el('span','ev'),E.el('button','cp','Copy'),E.el('span','cs'),ok,all);
@@ -397,7 +413,7 @@ function card(c){
   status(c);return li;
 }
 function draw(auto){
-  if(!S.part&&S.src==='study')queue();  // fresher retirements for the next draw
+  if(!S.part&&H)queue();  // fresher retirements for the next draw
   var r=ranked(),w=WANT?r.findIndex(function(c){return c.r.o.id===WANT;}):-1;if(w>0)r.unshift(r.splice(w,1)[0]);if(w>=0)WANT=0;
   var got=r.slice(0,TEN),ul=$('cards'),first=deck.length;
   got.forEach(function(c){deck.push(c);ul.append(card(c));});
@@ -432,8 +448,15 @@ function reload(){
   E.R.text.forEach(function(r){var m=mod.get(r.o.id);if(m&&!fld.has(r.o.id)){var es=entries(r).filter(function(e){return e.prey;});if(es.length)merged.set(m,es);}});
   ITEMS=E.R.all.concat(E.R.text.filter(function(r){return !ids.has(r.o.id);})).map(function(r){return {r:r,es:merged.get(r)||entries(r)};}).filter(function(it){return it.es.length;});
 }
+// the six answers in full, once above the photos: each card keeps only its number and short label
+function legend(){
+  var box=$('legend');if(!box||W.cards===false)return;var ol=E.el('ol');
+  STUDY.forEach(function(x,i){var g=function(t){return t.replace(/^no \[P\]/,'no predator').replace(/a \[P\]/g,'that predator').replace(/\[P\]/g,'the predator');},li=E.el('li');
+    li.append(E.el('kbd',null,i+1),E.el('b',null,g(x[0])),E.el('span',null,g(x[1])));ol.append(li);});
+  box.replaceChildren(ol);box.hidden=false;
+}
 function init(core,onChange){
-  E=core;change=onChange;load();
+  E=core;change=onChange;load();legend();
   reload();Object.keys(S.ann).forEach(send);
   var nm=$('who');if(nm){nm.value=S.name;nm.onchange=function(){S.name=nm.value.trim().slice(0,80);save();};}
   $('draw').onclick=function(){draw();};$('export').onclick=exportCsv;
