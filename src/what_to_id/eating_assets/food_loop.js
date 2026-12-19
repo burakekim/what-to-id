@@ -26,7 +26,7 @@ var WANT=+((/(?:^|&)record=(\d+)(?:&|$)/.exec(location.hash.slice(1))||[])[1]||0
 var PART=/(?:^|&)part=(\d+)\/(\d+)(?:&|$)/.exec(location.hash.slice(1));
 // the model study is the default source: Burak's set
 // who: a random id per browser, the Sheet's annotator column; name: what the annotator typed. QD: the Sheet's {done, more}
-var S={ann:{},cls:'',grp:'',src:'study',part:null,who:'',name:''},QD={done:new Set(),more:new Set()},H=null,E=null,Q={x:null,y:null},ITEMS=[],deck=[],cur=-1,change=function(){},TOK=new Map(),ready=false;
+var S={ann:{},cls:'',grp:'',sp:'',src:'study',part:null,who:'',name:''},QD={done:new Set(),more:new Set()},H=null,E=null,Q={x:null,y:null},ITEMS=[],deck=[],cur=-1,change=function(){},TOK=new Map(),ready=false;
 function load(){
   try{var v=JSON.parse(localStorage.getItem(KEY));
     if(v&&typeof v==='object'){S.ann=v.ann&&typeof v.ann==='object'&&!Array.isArray(v.ann)?v.ann:{};
@@ -37,7 +37,7 @@ function load(){
   if(!(Array.isArray(S.part)&&S.part[0]>=1&&S.part[0]<=S.part[1]))S.part=null;
 }
 // ST: the study's photo list (foodweb-study.json); with it a study card is one photo of the manifest, keyed by photo id, o.obs its observation
-var ST=null;
+var ST=null,SP=[];
 function source(r){return (ST?r.st:H&&H.obs[r.o.id])?'study':r.o.k==='text'?'text':'field';}
 function study(c){return !!H&&c.r.o.k!=='visit';}
 // a fixed scramble of an observation id: the same for every reader and reload
@@ -206,10 +206,7 @@ function insect(c,li,f,d){
 }
 // the model's P(feeding) for the observation scales the rank (0.5, the neutral, when it has no hint)
 function score(e,id){var h=H&&!ST&&H.obs[id];return Math.max(E.p(e.pred,e.prey),0.1)*e.tier*(h?Math.max(h.p,0.1):0.5);}
-// a study entry carries its predator's class and order from the manifest; others are placed by the metaweb's taxon table
-function inCls(e,c){if(!e.cls)return E.inClass(e.pred,c);return e.cls===c||e.ord===c||E.within(c,e.ord)&&E.inClass(e.pred,c);}  // a group below the order, by the taxon table
-function under(e,c){return e.cls===c?e.ord:E.below(e.pred,c);}
-function ok(e){return (e.kind!=='seen'||Q.x||Q.y)&&(!Q.x||E.hit(e.pred,Q.x))&&(!Q.y||E.hit(e.prey,Q.y))&&(!S.cls||inCls(e,S.cls))&&(!S.grp||inCls(e,S.grp));}
+function ok(e){return (e.kind!=='seen'||Q.x||Q.y)&&(!Q.x||E.hit(e.pred,Q.x))&&(!Q.y||E.hit(e.prey,Q.y))&&(!S.cls||E.inClass(e.pred,S.cls))&&(!S.grp||E.inClass(e.pred,S.grp))&&(!S.sp||e.pred===S.sp);}
 // the records for the question not yet drawn or answered, best first, each with its best pair
 function ranked(){
   var seen=new Set(deck.map(function(c){return c.r.o.id;}).concat(Object.keys(S.ann).map(Number))),out=[];
@@ -292,20 +289,20 @@ function counts(){
   var m={},seen={};CLASSES.forEach(function(k){m[k[0]]=0;});
   ITEMS.forEach(function(it){var id=it.r.o.id;if(seen[id]||S.ann[id]||!mine(id)||retired(id)||H&&S.src&&source(it.r)!==S.src)return;
     var es=it.es.filter(function(e){return (e.kind!=='seen'||Q.x||Q.y)&&(!Q.x||E.hit(e.pred,Q.x))&&(!Q.y||E.hit(e.prey,Q.y));});if(!es.length)return;seen[id]=1;m['']++;
-    CLASSES.forEach(function(k){if(k[0]&&es.some(function(e){return inCls(e,k[0]);}))m[k[0]]++;});});
+    CLASSES.forEach(function(k){if(k[0]&&es.some(function(e){return E.inClass(e.pred,k[0]);}))m[k[0]]++;});});
   return m;
 }
 // photos per order within the chosen class (or per group within clade c), one per observation, for the second row of chips
 function groups(c){
   var m={},seen={};c=c||S.cls;if(!c)return m;
   ITEMS.forEach(function(it){var id=it.r.o.id;if(seen[id]||S.ann[id]||!mine(id)||retired(id)||H&&S.src&&source(it.r)!==S.src)return;
-    var es=it.es.filter(function(e){return (e.kind!=='seen'||Q.x||Q.y)&&(!Q.x||E.hit(e.pred,Q.x))&&(!Q.y||E.hit(e.prey,Q.y))&&inCls(e,c);});if(!es.length)return;seen[id]=1;
-    var o={};es.forEach(function(e){var g=under(e,c);if(g)o[g]=1;});Object.keys(o).forEach(function(g){m[g]=(m[g]||0)+1;});});
+    var es=it.es.filter(function(e){return (e.kind!=='seen'||Q.x||Q.y)&&(!Q.x||E.hit(e.pred,Q.x))&&(!Q.y||E.hit(e.prey,Q.y))&&E.inClass(e.pred,c);});if(!es.length)return;seen[id]=1;
+    var o={};es.forEach(function(e){var g=E.below(e.pred,c);if(g)o[g]=1;});Object.keys(o).forEach(function(g){m[g]=(m[g]||0)+1;});});
   return m;
 }
 function gtally(){
   var box=$('groups');if(!box)return;var m=groups(),ks=Object.keys(m);
-  for(var d=0;ks.length===1&&d<3;d++){var m2=groups(ks[0]),k2=Object.keys(m2);if(!k2.length)break;m=m2;ks=k2;}  // one order (all reptiles are lizards and snakes, say): its groups instead
+  for(var d=0;ks.length===1&&d<3;d++){var m2=groups(ks[0]),k2=Object.keys(m2),rk=E.M().rank||{};if(!k2.length||!rk[k2[0]]||k2.some(function(g){return rk[g]!==rk[k2[0]];}))break;m=m2;ks=k2;}  // one order (all reptiles are lizards and snakes, say): its groups instead, when they share one rank
   if(S.grp&&!m[S.grp])S.grp='';  // a chosen group with no photo left falls back to the whole class
   ks.sort(function(a,b){return m[b]-m[a]||E.label(a).localeCompare(E.label(b));});
   box.hidden=!S.cls||!ks.length;if(box.hidden){box.replaceChildren();return;}
@@ -314,9 +311,38 @@ function gtally(){
   box.replaceChildren();E.seg(box,[['','All '+all.toLowerCase(),'All '+all.toLowerCase()]].concat(ks.map(function(g){var l=E.label(g),t=(l===g?g:l+' ('+g+')')+' ('+m[g].toLocaleString('en-US')+')';return [g,t,t];})),setGroup,function(){return '#';});
   E.ticked(box,S.grp);if(had)box.querySelector('[aria-checked=true]').focus();
 }
+// the study's predators by class, one tap each, in place of the grid (which names no study prey) and the class and order rows.
+// Each counts this reader's share of its photos and fills a bar with the share answered, so a team sees which predator still needs hands
+function ptally(){
+  var box=$('preds');if(!box)return;var n={},d={},c={},seen={};
+  ITEMS.forEach(function(it){var id=it.r.o.id,p=it.r.pred;if(seen[id]||!it.r.st||SP.indexOf(p)<0||!mine(id)||H&&S.src&&source(it.r)!==S.src)return;
+    seen[id]=1;n[p]=(n[p]||0)+1;if(S.ann[id]||retired(id))d[p]=(d[p]||0)+1;c[p]=c[p]||it.r.st.c||'';});
+  var ks=Object.keys(n);box.hidden=!ks.length;if(box.hidden){box.replaceChildren();return;}
+  if(S.sp&&!n[S.sp])S.sp='';
+  var had=box.contains(document.activeElement),pp=function(k){return k.toLocaleString('en-US')+' photo'+(k===1?'':'s');},
+    sum=function(a,m){return a.reduce(function(t,p){return t+(m[p]||0);},0);};
+  var chip=function(q,name,k,done){var a=E.el('a','pc'+(k&&done===k?' done':''));a.href='#';a.dataset.q=q;a.setAttribute('role','radio');
+    var t=name+', '+pp(k)+', '+done.toLocaleString('en-US')+' answered';a.setAttribute('aria-label',t);a.title=t;
+    var b=E.el('i');b.style.width=(k?100*done/k:0)+'%';a.append(E.el('span',null,name),E.el('span','n',k.toLocaleString('en-US')),b);return a;};
+  var all=chip('','All '+ks.length+' predators',sum(ks,n),sum(ks,d)),rows=[all],g=E.el('div','pgs');
+  CLASSES.concat([['','Other']]).forEach(function(k,ix){var ps=ks.filter(function(p){return ix<CLASSES.length?k[0]&&c[p]===k[0]:!CLASSES.some(function(x){return x[0]&&x[0]===c[p];});});if(!ps.length)return;
+    ps.sort(function(a,b){return n[b]-n[a]||E.label(a).localeCompare(E.label(b));});
+    var row=E.el('div','pg'),h=E.el('b',null,k[1]),cs=E.el('div','pcs');h.append(E.el('small',null,E.pl(ps.length,'predator')));
+    ps.forEach(function(p){var a=chip(p,E.label(p),n[p],d[p]||0);cs.append(a);rows.push(a);});row.append(h,cs);g.append(row);});
+  var now=E.el('p','pnow');now.hidden=!S.sp;
+  if(S.sp){var bk=E.el('button','btn quiet','All predators');bk.type='button';bk.onclick=function(){setSp('');rows[0].focus();};
+    now.append(E.el('span',null,'Labelling '+E.label(S.sp)+': '+pp(n[S.sp])+', '+(d[S.sp]||0).toLocaleString('en-US')+' answered'),bk);}
+  var grp=E.el('div','pick');grp.setAttribute('role','radiogroup');grp.setAttribute('aria-label','Whose photos to label');grp.append(all,g);
+  rows.forEach(function(a,i){a.setAttribute('aria-checked',String(a.dataset.q===S.sp));a.tabIndex=a.dataset.q===S.sp?0:-1;
+    a.onclick=function(e){if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;e.preventDefault();setSp(a.dataset.q);};
+    a.onkeydown=function(e){if(e.key===' '){e.preventDefault();a.click();}var j=e.key==='ArrowRight'||e.key==='ArrowDown'?1:e.key==='ArrowLeft'||e.key==='ArrowUp'?-1:0;
+      if(j){e.preventDefault();var o=rows[(i+j+rows.length)%rows.length];o.focus();o.click();}};});
+  box.replaceChildren(E.el('h3',null,'Whose photos?'),grp,now);
+  if(had)box.querySelector('[aria-checked=true]').focus();
+}
 // the visible name carries its count; the long accessible name (set by seg) must say it too
 function tally(){
-  gtally();var box=$('classes');if(!box||!ITEMS.length)return;var m=counts();
+  gtally();ptally();var box=$('classes');if(!box||!ITEMS.length)return;var m=counts();
   [].forEach.call(box.children,function(b){var k=CLASSES.filter(function(c){return c[0]===b.dataset.q;})[0];if(!k)return;
     b.dataset.l=k[1];b.textContent=k[1]+' ('+m[k[0]].toLocaleString('en-US')+')';b.setAttribute('aria-label',b.title+', '+E.pl(m[k[0]],'photo'));b.hidden=!!k[0]&&!m[k[0]]&&S.cls!==k[0];});
 }
@@ -329,7 +355,7 @@ function meter(){
   if(ready&&n&&!deck.length)setTimeout(function(){if(!deck.length)draw(true);},0);
   var shown=deck.filter(function(c){return !c.ans;}).length;  // shown and not yet answered: still left
   $('draw').hidden=!n||!ready;  // the first photos come on their own, so the button only ever offers more
-  $('cand').textContent=(S.part&&S.part[1]>1?'Your share: part '+S.part[0]+' of '+S.part[1]+'. ':'')+(H&&ready?(n||deck.some(function(c){return !c.ans;})?(S.cls||Q.x||Q.y?E.pl(n+deck.filter(function(c){return !c.ans;}).length,'photo')+' left here.':done()+' of '+(done()+n+deck.filter(function(c){return !c.ans;}).length)+' photos answered.'):S.cls||Q.x||Q.y?(S.cls?'No photos to answer in this class. Pick All classes to widen it.':'No photos left for this pick. Go back to the full list.'):'All photos answered. Thank you.')+(LATE.size?' '+E.pl(LATE.size,'answer')+' not sent yet. '+(LOST?'Not kept in this browser, so keep this tab open.':'Kept in this browser and sent again later.'):''):!ready?E.pl(n,CAND)+' so far. Searching descriptions and tags.':n?got+(Q.x||Q.y?' for this question.':' across the whole web.'):deck.length?(deck.length>1?'All '+E.pl(deck.length,'card')+' for this question are shown.':'The one card for this question is shown.'):Q.x&&Q.y&&!S.cls?W.nophoto||'No photo of this pair yet. Ask X eats or eats Y to see what there is.':W.noquestion||'No photo for this question yet. Try another class or source.');
+  $('cand').textContent=(S.part&&S.part[1]>1?'Your share: part '+S.part[0]+' of '+S.part[1]+'. ':'')+(H&&ready?(n||deck.some(function(c){return !c.ans;})?(S.cls||S.sp||Q.x||Q.y?E.pl(n+deck.filter(function(c){return !c.ans;}).length,'photo')+' left here.':done()+' of '+(done()+n+deck.filter(function(c){return !c.ans;}).length)+' photos answered.'):S.cls||S.sp||Q.x||Q.y?(S.cls?'No photos to answer in this class. Pick All classes to widen it.':'No photos left for this pick. Go back to the full list.'):'All photos answered. Thank you.')+(LATE.size?' '+E.pl(LATE.size,'answer')+' not sent yet. '+(LOST?'Not kept in this browser, so keep this tab open.':'Kept in this browser and sent again later.'):''):!ready?E.pl(n,CAND)+' so far. Searching descriptions and tags.':n?got+(Q.x||Q.y?' for this question.':' across the whole web.'):deck.length?(deck.length>1?'All '+E.pl(deck.length,'card')+' for this question are shown.':'The one card for this question is shown.'):Q.x&&Q.y&&!S.cls?W.nophoto||'No photo of this pair yet. Ask X eats or eats Y to see what there is.':W.noquestion||'No photo for this question yet. Try another class or source.');
   $('cand').classList.toggle('err',!!(H&&LATE.size));  // an answer that did not reach the sheet must not pass for a count
 }
 // the three answers of a mark: a saved single mark (yes, no, unsure) is the same answer to all three
@@ -480,8 +506,9 @@ function searched(pred,prey){
   var m=function(p){return p&&p[0]===pred&&p[1]===prey;};
   return deck.some(function(c){return c.e.pred===pred&&c.e.prey===prey;})||marks().some(function(a){return m(a.ask);});
 }
-function setClass(c){if(CLASSES.some(function(k){return k[0]===c;})){S.cls=c;S.grp='';save();if(E)ask(Q);}}
-function setGroup(g){S.grp=g||'';if(E)ask(Q);}
+function setClass(c){if(CLASSES.some(function(k){return k[0]===c;})){S.cls=c;S.grp=S.sp='';save();if(E)ask(Q);}}
+function setGroup(g){S.grp=g||'';S.sp='';if(E)ask(Q);}
+function setSp(p){S.sp=p||'';if(E)ask(Q);}
 function shown(){return deck.length;}
 function csv(){
   var q=function(v){return '"'+String(v==null?'':v).replace(/"/g,'""')+'"';};
@@ -491,6 +518,9 @@ function csv(){
 function exportCsv(){
   var u=URL.createObjectURL(new Blob([csv()],{type:'text/csv'})),a=E.el('a');a.href=u;a.download='food-web-annotations'+(S.part?'-part-'+S.part[0]+'-of-'+S.part[1]:'')+'.csv';document.body.append(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(u);},1000);
 }
+// the manifest's class and order for a study predator, in the metaweb's parent table where it has none, so inClass, below and within place it
+function seed(pred,cls,ord){var M=E.M(),P=M.parent=M.parent||{},R=M.rank=M.rank||{};if(!pred||!cls||!ord)return;
+  if(!P[pred])P[pred]=ord;if(!P[ord])P[ord]=cls;if(!R[ord])R[ord]='order';E.all().set(ord,1).set(cls,1);}  // and pickable
 function reload(){
   var ids=new Set(E.R.all.map(function(r){return r.o.id;})),mod=new Map(E.R.all.filter(function(r){return r.o.k==='model';}).map(function(r){return [r.o.id,r];})),
     fld=new Set(E.R.all.filter(function(r){return r.o.k!=='model';}).map(function(r){return r.o.id;}));
@@ -502,9 +532,12 @@ function reload(){
   var base=E.R.all;
   if(ST){H={obs:{}};base=E.R.all.filter(function(r){return r.o.k!=='model';});
     Object.keys(ST.photos).forEach(function(pid){var p=ST.photos[pid],m=mod.get(p.o);if(!m)return;  // an observation iNaturalist no longer returns has no card
-      H.obs[pid]={p:1};base.push(Object.assign({},m,{st:p,o:Object.assign({},m.o,{id:+pid,obs:m.o.id,ph:p.u,np:1,sd:1})}));});}
-  ITEMS=base.concat(E.R.text.filter(function(r){return !ids.has(r.o.id);})).map(function(r){var es=merged.get(r)||entries(r);
-    if(r.st)es.forEach(function(e){e.cls=r.st.c;e.ord=r.st.od;});return {r:r,es:es};}).filter(function(it){return it.es.length;});
+      H.obs[pid]={p:1};seed(m.pred,p.c,p.od);base.push(Object.assign({},m,{st:p,o:Object.assign({},m.o,{id:+pid,obs:m.o.id,ph:p.u,np:1,sd:1})}));});}
+  ITEMS=base.concat(E.R.text.filter(function(r){return !ids.has(r.o.id);})).map(function(r){return {r:r,es:merged.get(r)||entries(r)};}).filter(function(it){return it.es.length;});
+  var rk={};ITEMS.forEach(function(it){var p=it.r.pred,k=it.r.st&&it.r.st.r;if(k!=null)rk[p]=p in rk?Math.min(rk[p],k):k;});
+  SP=Object.keys(rk).sort(function(a,b){return rk[a]-rk[b];});
+  if(SP.length)S.cls=S.grp='';  // the picker replaces the class and order rows: a class kept from an earlier visit must not narrow it unseen
+  document.body.classList.toggle('preds',!!SP.length);  // the study's own predators stand in for a grid whose metaweb knows few of them, and name no prey to the annotator
 }
 // the six answers in full, once above the photos: each card keeps only its number and short label
 function legend(){
@@ -538,7 +571,6 @@ function hints(v){H=v&&v.obs?v:null;}
 function setPhotos(v){ST=v&&v.photos?v:null;}
 load();  // the stored source and class, before the data: the page lays itself out for them
 // the study's predators, in the manifest's order: the grid shows them, not the metaweb's most recorded
-function studyPreds(){if(!ST)return [];var r={};ITEMS.forEach(function(it){if(it.r.st)r[it.r.pred]=Math.min(r[it.r.pred]||99,it.r.st.r);});
-  return Object.keys(r).sort(function(a,b){return r[a]-r[b];});}
+function studyPreds(){return SP;}
 return {likely:likely,hints:hints,photos:setPhotos,studyPreds:studyPreds,init:init,reload:reload,go:go,ask:ask,state:state,pairs:pairs,marks:marks,searched:searched,shown:shown,csv:csv,best:best,left:function(){return ranked().map(function(c){return c.r.o.id;});},CLASSES:CLASSES,cls:function(){return S.cls;},setClass:setClass,steps:steps,verdict:verdict,entries:entries,S:S};
 })();

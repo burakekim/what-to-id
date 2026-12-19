@@ -45,14 +45,13 @@ function sum(list,k){var m=new Map();list.forEach(function(q){m.set(q[k],(m.get(
 function axes(h){
   if(h.q==='eats'||h.q==='does'){var c=uniq(E.preys(h.x),1,13);if(h.q==='does'&&c.indexOf(h.y)<0)c.unshift(h.y);return {rows:[h.x],cols:c};}
   if(h.q==='eaten')return {rows:uniq(E.preds(h.y),0,14),cols:[h.y]};
-  var sp=L.studyPreds?L.studyPreds().filter(function(n){return E.preys(n).length;}):[];
-  var rows=sp.length?sp:sum(lvl(M.pairs,0),0).slice(0,8),sub=M.pairs.filter(function(q){return rows.indexOf(q[0])>=0;});
+  var rows=sum(lvl(M.pairs,0),0).slice(0,8),sub=M.pairs.filter(function(q){return rows.indexOf(q[0])>=0;});
   return {rows:rows,cols:sum(lvl(sub,1),1).slice(0,10)};
 }
 function matrix(h){
   var a=axes(h),box=$('mx'),t=el('table'),hd=el('tr');box.replaceChildren();
   // what the matrix shows now, and the way back to the whole web once a name or cell narrowed it
-  $('mxnow').textContent=h.q==='eats'?'Showing what '+label(h.x)+' '+W.eats+'.':h.q==='eaten'?'Showing what '+W.eats+' '+label(h.y)+'.':h.q==='does'?'Showing one pair: '+label(h.x)+' and '+label(h.y)+'.':L.studyPreds&&L.studyPreds().length?'Showing the study’s '+a.rows.length+' '+W.preds+' and their main '+(W.prey==='Prey'?'prey':W.prey.toLowerCase()+'s')+' in the metaweb.':'Showing the whole web: the '+a.rows.length+' '+W.preds+' with the most records and their main '+(W.prey==='Prey'?'prey':W.prey.toLowerCase()+'s')+'.';
+  $('mxnow').textContent=h.q==='eats'?'Showing what '+label(h.x)+' '+W.eats+'.':h.q==='eaten'?'Showing what '+W.eats+' '+label(h.y)+'.':h.q==='does'?'Showing one pair: '+label(h.x)+' and '+label(h.y)+'.':'Showing the whole web: the '+a.rows.length+' '+W.preds+' with the most records and their main '+(W.prey==='Prey'?'prey':W.prey.toLowerCase()+'s')+'.';
   $('whole').hidden=!h.q;
   // in the labelling list: the pick stays named above the photos, with the way back to the full list
   $('picked').hidden=!h.q;$('pickedt').textContent=h.q?$('mxnow').textContent.replace(/^Showing /,'Only photos of ').replace(/^Only photos of one pair: /,'Only photos of the pair '):'';
@@ -230,7 +229,7 @@ function study(){var on=HAS;document.body.classList.toggle('annot',on&&!!L.S.par
   document.body.classList.toggle('study',on);$('qf').open=true;
   if(!on)[].forEach.call(document.querySelectorAll('.fold'),function(f){f.open=wide.matches;});}
 // the move into the labelling list waits for the model's file: a failed fetch leaves the page as it was
-function arrange(){var st=document.querySelector('.st2'),f=st.querySelector('.fold');$('cand').before($('classes'),$('groups'),st,$('picked'));f.open=false;
+function arrange(){var st=document.querySelector('.st2'),f=st.querySelector('.fold');$('cand').before($('classes'),$('groups'),$('preds'),st,$('picked'));f.open=false;
   $('s2').replaceChildren('Pick a predator or prey instead');}
 linked();study();ticked($('classes'),L.cls());
 // the 1.4 MB food-word file loads after the first paint; the evidence stage fills in when it lands

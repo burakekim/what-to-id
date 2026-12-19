@@ -142,9 +142,10 @@ def test_a_study_answer_carries_the_photo_and_its_manifest_row_and_a_done_photo_
     monkeypatch.setattr(foodweb_page, "OBS", obs)
     monkeypatch.setattr(foodweb_page, "TEXT", {"fetched": "2026-11-13", "n": 0, "obs": []})
     photos = {  # photo ids differ from the observations': 9001 and 9002 are photos of 300 and 301
-        "9001": {"o": 300, "u": foodweb_page.PH, "i": 2, "r": 1, "x": 1,
-                 "s": [["draw", 1, 3, 2, "Mus musculus"], ["sample", 12.5]]},
-        "9002": {"o": 301, "u": foodweb_page.PH, "i": 0, "r": 2, "x": 0, "s": [["census", 1]]},
+        "9001": {"o": 300, "u": foodweb_page.PH, "i": 2, "r": 1, "x": 1, "c": "Aves",
+                 "od": "Strigiformes", "s": [["draw", 1, 3, 2, "Mus musculus"], ["sample", 12.5]]},
+        "9002": {"o": 301, "u": foodweb_page.PH, "i": 0, "r": 2, "x": 0, "c": "Aves",
+                 "od": "Strigiformes", "s": [["census", 1]]},
     }  # fmt: skip
     study = {"version": "v-test", "photos": photos}
     url = next(build_site(tmp_path, vlm=False, study=study))
@@ -162,6 +163,79 @@ def test_a_study_answer_carries_the_photo_and_its_manifest_row_and_a_done_photo_
     assert (row["photo_position"], row["in_index"], row["manifest"]) == (2, 1, "v-test")
     assert (row["slice"], row["weight"], row["pairs"]) == ("draw+sample", 12.5, "Mus musculus@3.2")
     assert row["label"] == "not_eating" and page.errors == []
+
+
+def test_study_predator_picker_replaces_the_grid_and_a_fox_the_metaweb_lacks_gets_its_order(
+    browser, tmp_path, monkeypatch
+):
+    obs = json.loads(json.dumps(foodweb_page.OBS))
+    model = {k: v for k, v in obs["obs"][0].items() if k != "f"}
+    fox = {**model, "id": 301, "k": "model", "t": ["Vulpes vulpes", 1, "Red Fox"]}
+    vole = {
+        **model,
+        "id": 302,
+        "k": "model",
+        "t": ["Myodes gapperi", 1, "Gapper's Red-backed Vole"],
+    }
+    obs["obs"] = [{**model, "id": 300, "k": "model"}, fox, vole]
+    monkeypatch.setattr(foodweb_page, "OBS", obs)
+    monkeypatch.setattr(foodweb_page, "TEXT", {"fetched": "2026-11-13", "n": 0, "obs": []})
+    meta = {**foodweb_page.META, "pairs": [["Strix varia", "Mus musculus", 0.9]]}
+    monkeypatch.setattr(foodweb_page, "META", meta)  # the owl has a pair, the fox none
+    photos = {  # Vulpes is not in the metaweb: no pair, no parent
+        "9001": {"o": 300, "u": foodweb_page.PH, "i": 0, "r": 1, "x": 1, "c": "Aves",
+                 "od": "Strigiformes", "s": [["census", 1]]},
+        "9002": {"o": 301, "u": foodweb_page.PH, "i": 0, "r": 2, "x": 1, "c": "Mammalia",
+                 "od": "Carnivora", "s": [["census", 1]]},
+        "9003": {"o": 302, "u": foodweb_page.PH, "i": 0, "r": 3, "x": 1, "c": "Mammalia",
+                 "od": "Carnivora", "s": [["census", 1]]},
+    }  # fmt: skip
+    study = {"version": "v-test", "photos": photos}
+    page = open_page(browser, next(build_site(tmp_path, vlm=False, study=study)) + "#", study=True)
+    page.wait_for_selector("#cards li")
+    assert page.evaluate("FoodLoop.studyPreds()") == [
+        "Strix varia",
+        "Vulpes vulpes",
+        "Myodes gapperi",
+    ]
+    # the grid knows only the owl's pair: the study's predators stand in for it, naming no prey
+    assert page.locator(".st2").is_hidden()
+    assert page.locator("#classes").is_hidden() and page.locator("#groups").is_hidden()
+    heads = page.locator("#preds .pg > b").evaluate_all("b => b.map(x => x.firstChild.textContent)")
+    assert heads == ["Mammals", "Birds"]
+    chips = page.locator("#preds .pc").evaluate_all("b => b.map(x => x.getAttribute('aria-label'))")
+    assert chips[0] == "All 3 predators, 3 photos, 0 answered"
+    assert "Red Fox, 1 photo, 0 answered" in chips
+    assert page.locator("#preds .pnow").is_hidden()
+    page.locator("#preds .pc", has_text="Red Fox").click()
+    page.wait_for_function("document.querySelectorAll('#cards li').length === 1")
+    assert page.locator("#cand").inner_text() == "1 photo left here."
+    now = page.locator("#preds .pnow span").inner_text()
+    assert now == "Labelling Red Fox: 1 photo, 0 answered"
+    page.locator("#preds .pnow button").click()
+    page.wait_for_function("document.querySelectorAll('#cards li').length === 3")
+    # the order rows, still built under the hood for the model study, know the fox
+    page.evaluate("FoodLoop.setClass('Mammalia')")
+    page.locator("#groups a", has_text="Carnivora").wait_for(state="attached")
+    chips = page.locator("#groups a").evaluate_all("b => b.map(x => x.textContent)")
+    assert [c for c in chips if "Carnivora" in c][0].endswith("(2)")
+    assert not any("Vulpes" in c for c in chips)  # the orders, not a species drilled out of one
+    assert page.locator("#classes a", has_text="Mammals").inner_text().endswith("(2)")
+    assert page.errors == []
+
+
+def test_study_photos_without_a_class_or_order_still_load(browser, tmp_path, monkeypatch):
+    photos = {
+        "9001": {"o": 300, "u": foodweb_page.PH, "i": 0, "r": 1, "x": 1, "s": [["census", 1]]}
+    }
+    obs = json.loads(json.dumps(foodweb_page.OBS))
+    obs["obs"] = [{**{k: v for k, v in obs["obs"][0].items() if k != "f"}, "id": 300, "k": "model"}]
+    monkeypatch.setattr(foodweb_page, "OBS", obs)
+    monkeypatch.setattr(foodweb_page, "TEXT", {"fetched": "2026-11-13", "n": 0, "obs": []})
+    study = {"version": "v-test", "photos": photos}
+    page = open_page(browser, next(build_site(tmp_path, vlm=False, study=study)) + "#", study=True)
+    page.wait_for_selector("#cards li")
+    assert page.errors == []
 
 
 def test_an_unsent_answer_says_so_and_is_sent_on_the_next_visit(browser, tmp_path, monkeypatch):
